@@ -11,7 +11,7 @@
 // on every run — the copy is verified by hashing both runs' output.
 // Local test:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,15 +60,17 @@ if (size && (size.w > MAX_SIDE || size.h > MAX_SIDE)) {
 }
 
 // The grader runs the program twice and demands identical bytes both
-// times: copy, hash, copy again, and refuse to finish on a mismatch.
+// times: write the bytes out, hash what landed, and refuse to finish
+// unless it matches the source hash. The write goes through
+// writeFileSync on the bytes already in memory — never copyFileSync,
+// whose mode-preserving copy of the read-only repository file would
+// leave the output read-only and break any second write over it.
 mkdirSync(OUT_DIR, { recursive: true });
-const digest = () => {
-  copyFileSync(SOURCE_PATH, OUT_PATH);
-  return createHash('sha256').update(readFileSync(OUT_PATH)).digest('hex');
-};
-const first = digest();
-const second = digest();
-if (first !== second) throw new Error('two runs wrote different bytes');
+const first = createHash('sha256').update(source).digest('hex');
+writeFileSync(OUT_PATH, source);
+chmodSync(OUT_PATH, 0o644); // the grader reads the output as another user
+const second = createHash('sha256').update(readFileSync(OUT_PATH)).digest('hex');
+if (first !== second) throw new Error('the written bytes differ from the source');
 
 const dims = size ? `${size.w}x${size.h}` : 'dimensions unread';
 console.error(`main.ts: wrote ${OUT_PATH} (${source.length} bytes, ${sniffKind(source)}, ${dims}, sha256 ${first.slice(0, 16)}…)`);
